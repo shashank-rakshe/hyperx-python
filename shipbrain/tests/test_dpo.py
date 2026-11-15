@@ -44,3 +44,21 @@ def test_config_across_versions():
     c = finetune.make_config(trl.DPOConfig, max_length=1024, max_prompt_length=900, warmup_ratio=0.1, beta=0.1,
                              output_dir='/tmp/x', use_cpu=True, bf16=False, report_to='none')
     assert c.max_length == 1024 and c.beta == 0.1
+
+
+def test_make_trainer_uses_processing_class_and_falls_back_to_tokenizer():
+    import importlib.util, os
+    spec = importlib.util.spec_from_file_location('ft', os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'training', 'finetune.py'))
+    ft = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ft)
+
+    class New:                                             # TRL 1.x: processing_class
+        def __init__(self, model=None, args=None, processing_class=None, train_dataset=None):
+            self.got = ('processing_class', processing_class)
+
+    class Old:                                             # older TRL: tokenizer
+        def __init__(self, model=None, args=None, tokenizer=None, train_dataset=None):
+            self.got = ('tokenizer', tokenizer)
+
+    assert ft.make_trainer(New, model=1, tokenizer='T', train_dataset=2).got == ('processing_class', 'T')
+    assert ft.make_trainer(Old, model=1, tokenizer='T', train_dataset=2).got == ('tokenizer', 'T')

@@ -108,6 +108,19 @@ def make_config(cls, **kw):
     return cls(**kw)
 
 
+def make_trainer(cls, **kw):
+    """TRL renamed Trainer(tokenizer=...) to Trainer(processing_class=...): try the new name first, then the old one"""
+    tok = kw.pop('tokenizer', None)
+    if tok is None:
+        return cls(**kw)
+    try:
+        return cls(processing_class=tok, **kw)
+    except TypeError as e:
+        if 'processing_class' not in str(e):
+            raise
+        return cls(tokenizer=tok, **kw)
+
+
 def run_dpo(model, proc, vision, path, max_len, out):
     """DPO after the fine-tune (TRL DPOTrainer; the LoRA model with its adapters switched off is the reference, so no
     second copy of the model is loaded). Pairs: training/dpo_pairs.py. Small learning rate, one epoch: it only nudges
@@ -218,7 +231,7 @@ def main():
                                              instruction_part='<|im_start|>user\n', response_part='<|im_start|>assistant\n')
         except TypeError:
             coll = UnslothVisionDataCollator(model, proc)
-        trainer = SFTTrainer(model=model, tokenizer=proc, data_collator=coll, train_dataset=rows,
+        trainer = make_trainer(SFTTrainer, model=model, tokenizer=proc, data_collator=coll, train_dataset=rows,
                              args=sft_config(remove_unused_columns=False, dataset_text_field='',
                                              dataset_kwargs={'skip_prepare_dataset': True}))
     else:
@@ -232,7 +245,7 @@ def main():
         rows = [{'text': tok.apply_chat_template(d['messages'], tokenize=False)} for d in data if not d.get('images')]
         rows = [x for x in rows if len(tok(x['text']).input_ids) <= max_len]
         print(len(rows), 'samples')
-        trainer = SFTTrainer(model=model, tokenizer=tok, train_dataset=Dataset.from_list(rows), args=sft_config(dataset_text_field='text'))
+        trainer = make_trainer(SFTTrainer, model=model, tokenizer=tok, train_dataset=Dataset.from_list(rows), args=sft_config(dataset_text_field='text'))
         trainer = train_on_responses_only(trainer, instruction_part='<|im_start|>user\n', response_part='<|im_start|>assistant\n')
     trainer.train()
 
