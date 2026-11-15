@@ -93,6 +93,13 @@ def make_config(cls, **kw):
         kw['warmup_steps'] = kw.pop('warmup_ratio')          # transformers 5: a float below 1 is a ratio of the steps
     if 'max_seq_length' in kw and 'max_seq_length' not in names and 'max_length' in names:
         kw['max_length'] = kw.pop('max_seq_length')
+    try:                                                   # a T4 / P100 has no bf16 (Turing / Pascal): TRL's default (bf16 on) stops the run with "Your setup doesn't support bf16/gpu"
+        import torch
+        if torch.cuda.is_available() and 'bf16' in names and 'bf16' not in kw and 'fp16' not in kw:
+            ok = bool(torch.cuda.is_bf16_supported())
+            kw['bf16'], kw['fp16'] = ok, (not ok)
+    except Exception:
+        pass
     dropped = sorted(k for k in kw if k not in names)
     for k in dropped:
         kw.pop(k)
